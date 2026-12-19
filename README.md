@@ -9,8 +9,9 @@ It is a single static file with no build step, designed to be saved to an iPhone
 ## What it shows
 
 - **UP or DOWN**, with a `~` countdown to the expected change.
-- **Next 30 minutes:** forecast open and closed periods, including "May open" gaps between closures, with the train behind each closure.
+- **Coming up:** forecast open and closed periods, including "May open" gaps between closures, with the train behind each closure.
 - **Trains:** the next few trains as origin → destination, with headcode, direction and delay.
+- Cancelled trains are dimmed and struck through, and the page refreshes straight away when you reopen it.
 - A **Live / Not live** line. If the data is more than 2 minutes old, or the forecast does not cover the current time, the page shows **?** and says to treat the crossing as closed. It never shows UP on stale data.
 
 ## Where the data comes from
@@ -35,6 +36,7 @@ This page is not affiliated with Mind the Gates, Network Rail or Northern.
 |---|---|
 | `index.html` | The whole app: HTML, CSS and JavaScript |
 | `apple-touch-icon.png` | 180×180 Home Screen icon (a level crossing barrier) |
+| `LICENSE` | MIT licence for the code |
 | `README.md` | This file |
 
 ## Hosting on GitHub Pages
@@ -88,4 +90,6 @@ The `horizon=60` in the `API` address sets how many minutes of forecast to reque
 
 ## Licence
 
-No licence has been chosen yet. If you want others to reuse the code, add a `LICENSE` file (for example MIT) to the repository.
+The code is released under the [MIT licence](LICENSE).
+
+The licence covers this repository's code only. The forecast data comes from [Mind the Gates](https://mindthegates.uk/api/docs) and is subject to its own terms: free for personal and non-commercial use, with credit and a link to the crossing page, and Network Rail's open data licence behind it. If you reuse this code commercially, you need to agree terms with Mind the Gates for the data.

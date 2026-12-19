@@ -27,6 +27,7 @@ h1{font-size:15px;font-weight:600;color:var(--muted);margin:0 0 14px;letter-spac
 .row>span:first-child{overflow-wrap:anywhere}
 .row>span:last-child{color:var(--muted);text-align:right;white-space:nowrap}
 .small{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:2px}
+.k-dim{opacity:.55;text-decoration:line-through}
 .k-closed{color:var(--down);font-weight:600}.k-open{color:var(--up);font-weight:600}.k-may{color:var(--warn);font-weight:600}
 #src{font-size:13px;margin:12px 2px 0;line-height:1.4;color:var(--muted)}
 #src.ok b{color:var(--up)}#src.bad b{color:var(--down)}
@@ -43,7 +44,7 @@ a{color:inherit}
   <p class="count" id="count">--:--</p>
   <p class="sub" id="sub"></p>
 </div>
-<div class="list"><h2>Next 30 minutes</h2><div id="next"></div></div>
+<div class="list"><h2>Coming up</h2><div id="next"></div></div>
 <div class="list"><h2>Trains</h2><div id="trains"></div></div>
 <p id="src"></p>
 <p class="note">Times marked ~ are estimates and can be early or late. This is a forecast, not a barrier sensor: always follow the lights, barriers and signals at the crossing, and never use this page to decide whether it is safe to cross.<br>Data: <a href="https://mindthegates.uk/crossing/kildwick" target="_blank" rel="noopener">Mind the Gates</a>, built from Network Rail open data.</p>
@@ -55,6 +56,8 @@ var API  = 'https://mindthegates.uk/api/v1/crossing/' + SLUG + '?horizon=60';
 var REFRESH_SEC = 30;       // API caches for 20 s; do not poll faster
 var STALE_SEC = 120;        // after this long without fresh data, show UNKNOWN
 var FETCH_TIMEOUT_MS = 10000;
+// The API's own direction labels name the line's start (e.g. "from Leeds Balm Rd Loco"), which is confusing, so use plain wording.
+var DIR_TEXT = {down:'towards Skipton', up:'towards Leeds / Bradford'};
 // Add ?mock=1 to the address to test the display without the API.
 var MOCK = /[?&]mock=1/.test(location.search);
 // ================= END SETTINGS =============
@@ -87,8 +90,10 @@ async function fetchData(){
     throw new Error((e&&e.message)||'network error');
   }finally{clearTimeout(timer);}
 }
+var lastFetch=0;
 async function refresh(){
-  if(Date.now()<backoffUntil){tick();return;}
+  if(Date.now()<backoffUntil||Date.now()-lastFetch<10000){tick();return;}
+  lastFetch=Date.now();
   try{data=await fetchData();fetchedAt=new Date();err='';}
   catch(e){err=e.message;}
   tick();
@@ -152,9 +157,10 @@ function tick(){
   var dl=(data&&data.direction_labels)||{};
   if(trains.length)trains.forEach(function(t){
     var info=t.cancelled?'cancelled':(t.delay_sec>=60?'+'+Math.round(t.delay_sec/60)+' min':(t.live?'on time':'timetable'));
-    var lab=trainLabel(t)||(dl[t.direction]||t.direction||'');
-    var det=[t.headcode,dl[t.direction]||t.direction].filter(Boolean).join(' \u00b7 ');
-    tr.appendChild(row('~'+hhmm(t.at)+'  '+lab,info,null,det));});
+    var dirText=DIR_TEXT[t.direction]||t.direction||'';
+    var lab=trainLabel(t)||dirText;
+    var det=[t.headcode,dirText].filter(Boolean).join(' \u00b7 ');
+    tr.appendChild(row('~'+hhmm(t.at)+'  '+lab,info,t.cancelled?'k-dim':null,det));});
   else tr.appendChild(row('None listed','',null));
   var el=document.getElementById('src');el.textContent='';var b=document.createElement('b');
   if(data&&!stale&&!err){el.className='ok';b.textContent=MOCK?'Mock data. ':'Live. ';el.appendChild(b);el.appendChild(document.createTextNode('Updated '+pad(fetchedAt.getHours())+':'+pad(fetchedAt.getMinutes())+':'+pad(fetchedAt.getSeconds())+'.'));}
@@ -162,6 +168,9 @@ function tick(){
 }
 tick();setInterval(tick,1000);
 refresh();setInterval(refresh,REFRESH_SEC*1000);
+// When the Home Screen app is reopened, get fresh data at once instead of waiting for the next timer.
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){tick();refresh();}});
+window.addEventListener('pageshow',function(){refresh();});
 </script>
 </body>
 </html>
