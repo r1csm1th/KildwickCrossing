@@ -25,7 +25,7 @@ GET https://mindthegates.uk/api/v1/crossing/kildwick?horizon=60
 - No API key. CORS is enabled, so the page calls it directly from the browser.
 - The page refreshes every 30 seconds (the API caches for 20 seconds). Please do not poll faster.
 - API docs: <https://mindthegates.uk/api/docs>
-- Free for personal and non-commercial use, with credit to Mind the Gates and a link to the crossing page (the page does both). Commercial use needs their permission.
+- Free for personal and non-commercial use, with credit to Mind the Gates and a link. Their terms ask for the link to go to the crossing's page; this page credits them in small text at the bottom and links to their homepage instead. Commercial use needs their permission.
 - There is no uptime guarantee. It is an independent project, not affiliated with Network Rail.
 
 This page is not affiliated with Mind the Gates, Network Rail or Northern.
@@ -92,4 +92,4 @@ The `horizon=60` in the `API` address sets how many minutes of forecast to reque
 
 The code is released under the [MIT licence](LICENSE).
 
-The licence covers this repository's code only. The forecast data comes from [Mind the Gates](https://mindthegates.uk/api/docs) and is subject to its own terms: free for personal and non-commercial use, with credit and a link to the crossing page, and Network Rail's open data licence behind it. If you reuse this code commercially, you need to agree terms with Mind the Gates for the data.
+The licence covers this repository's code only. The forecast data comes from [Mind the Gates](https://mindthegates.uk/api/docs) and is subject to its own terms: free for personal and non-commercial use, with credit and a link, and Network Rail's open data licence behind it. If you reuse this code commercially, you need to agree terms with Mind the Gates for the data.
