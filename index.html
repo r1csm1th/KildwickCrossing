@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Kildwick Crossing</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kildwick">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--text:#14171c;--muted:#5d6672;--up:#1f9d55;--down:#d93a3a;--warn:#c98a00;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1013;--card:#1a1d22;--text:#f0f2f5;--muted:#9aa3ae;--up:#3ec97a;--down:#ff5d5d;--warn:#f0b429}}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,system-ui,"Segoe UI",sans-serif;min-height:100vh;display:flex;justify-content:center}
+main{width:100%;max-width:440px;padding:20px 16px 32px}
+h1{font-size:15px;font-weight:600;color:var(--muted);margin:0 0 14px;letter-spacing:.04em;text-transform:uppercase}
+.card{background:var(--card);border-radius:22px;padding:28px 20px;text-align:center;border:3px solid var(--c,var(--muted))}
+.card.up{--c:var(--up)}.card.down{--c:var(--down)}.card.unk{--c:var(--warn)}
+.state{font-size:64px;font-weight:800;line-height:1;color:var(--c,var(--muted));margin:4px 0 6px}
+.label{color:var(--muted);font-size:16px;margin:0 0 18px}
+.count{font-size:48px;font-weight:700;font-variant-numeric:tabular-nums;margin:0}
+.sub{color:var(--muted);font-size:14px;margin:6px 0 0}
+.list{background:var(--card);border-radius:16px;padding:14px 16px;margin-top:16px;font-size:14px}
+.list h2{font-size:13px;color:var(--muted);margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em}
+.row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid rgba(128,128,128,.2)}
+.row:first-of-type{border-top:0}
+.row span:last-child{color:var(--muted);text-align:right}
+.k-closed{color:var(--down);font-weight:600}.k-open{color:var(--up);font-weight:600}.k-may{color:var(--warn);font-weight:600}
+#src{font-size:13px;margin:12px 2px 0;line-height:1.4;color:var(--muted)}
+#src.ok b{color:var(--up)}#src.bad b{color:var(--down)}
+.note{color:var(--muted);font-size:12px;line-height:1.5;margin-top:16px}
+a{color:inherit}
+</style>
+</head>
+<body>
+<main>
+<h1>Kildwick level crossing</h1>
+<div class="card" id="card">
+  <div class="state" id="state">--</div>
+  <p class="label" id="label">Loading…</p>
+  <p class="count" id="count">--:--</p>
+  <p class="sub" id="sub"></p>
+</div>
+<div class="list"><h2>Next 30 minutes</h2><div id="next"></div></div>
+<div class="list"><h2>Trains</h2><div id="trains"></div></div>
+<p id="src"></p>
+<p class="note">Times marked ~ are estimates and can be early or late. This is a forecast, not a barrier sensor: always follow the lights, barriers and signals at the crossing, and never use this page to decide whether it is safe to cross.<br>Data: <a href="https://mindthegates.uk/crossing/kildwick" target="_blank" rel="noopener">Mind the Gates</a>, built from Network Rail open data.</p>
+</main>
+<script>
+// ================= SETTINGS =================
+var SLUG = 'kildwick';
+var API  = 'https://mindthegates.uk/api/v1/crossing/' + SLUG + '?horizon=60';
+var REFRESH_SEC = 30;       // API caches for 20 s; do not poll faster
+var STALE_SEC = 120;        // after this long without fresh data, show UNKNOWN
+var FETCH_TIMEOUT_MS = 10000;
+// Add ?mock=1 to the address to test the display without the API.
+var MOCK = /[?&]mock=1/.test(location.search);
+// ================= END SETTINGS =============
+
+var data=null, fetchedAt=null, err='', backoffUntil=0;
+function pad(n){return n<10?'0'+n:''+n;}
+function hhmm(iso){return String(iso).slice(11,16);}   // times are already in the crossing's local (UK) time
+function fmt(sec){sec=Math.max(0,Math.round(sec));var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return h>0?h+':'+pad(m)+':'+pad(s):pad(m)+':'+pad(s);}
+function iso(d){return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,19)+'Z';}
+
+function mockData(){
+  var n=Date.now(),t=function(min){return new Date(n+min*60000).toISOString();};
+  return {status:{state:'open',confirmed:false},
+    timeline:[{state:'open',start:t(-2),end:t(4)},{state:'closed',start:t(4),end:t(9)},{state:'open',start:t(9),end:t(11),marginal:true},{state:'closed',start:t(11),end:t(15)},{state:'open',start:t(15),end:t(60)}],
+    direction_labels:{up:'towards Leeds',down:'towards Skipton'},
+    trains:[{at:t(6),headcode:'2H80',direction:'down',delay_sec:60,live:true},{at:t(13),headcode:'2H82',direction:'up',delay_sec:0,live:false}],
+    horizon_min:60};
+}
+async function fetchData(){
+  if(MOCK)return mockData();
+  var ctl=new AbortController(),timer=setTimeout(function(){ctl.abort();},FETCH_TIMEOUT_MS);
+  try{
+    var r=await fetch(API,{signal:ctl.signal});
+    if(r.status===429){var ra=+r.headers.get('Retry-After')||60;backoffUntil=Date.now()+ra*1000;throw new Error('rate limited, retrying in '+ra+'s');}
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    var j=await r.json();
+    if(!j||!j.status||!Array.isArray(j.timeline))throw new Error('unexpected response');
+    return j;
+  }catch(e){
+    if(e&&e.name==='AbortError')throw new Error('timed out');
+    throw new Error((e&&e.message)||'network error');
+  }finally{clearTimeout(timer);}
+}
+async function refresh(){
+  if(Date.now()<backoffUntil){tick();return;}
+  try{data=await fetchData();fetchedAt=new Date();err='';}
+  catch(e){err=e.message;}
+  tick();
+}
+
+// ---- pure logic ----
+function segs(d){return (d.timeline||[]).map(function(s){return {state:s.state,marginal:!!s.marginal,conditional:!!s.conditional,parked:!!s.parked,start:new Date(s.start),end:new Date(s.end),sIso:s.start,eIso:s.end};});}
+function currentSeg(list,now){for(var i=0;i<list.length;i++)if(now>=list[i].start&&now<list[i].end)return i;return -1;}
+function view(d,now,stale){
+  if(!d||stale)return {kind:'unk'};
+  var l=segs(d),i=currentSeg(l,now);
+  if(i<0)return {kind:'unk'};
+  var cur=l[i],nxt=l[i+1];
+  if(cur.state==='closed')return {kind:'down',secs:(cur.end-now)/1000,at:cur.eIso,confirmed:!!(d.status&&d.status.confirmed),conditional:cur.conditional,list:l.slice(i+1)};
+  if(cur.state==='open'){
+    if(nxt&&nxt.state==='closed')return {kind:'up',secs:(cur.end-now)/1000,at:cur.eIso,marginal:cur.marginal,list:l.slice(i+1)};
+    return {kind:'up',secs:null,list:l.slice(i+1),horizon:d.horizon_min};
+  }
+  return {kind:'unk'};
+}
+
+// ---- display ----
+function row(a,b,cls){var r=document.createElement('div');r.className='row';var x=document.createElement('span'),y=document.createElement('span');if(cls)x.className=cls;x.textContent=a;y.textContent=b;r.appendChild(x);r.appendChild(y);return r;}
+function tick(){
+  var now=new Date(),stale=!fetchedAt||(now-fetchedAt>STALE_SEC*1000);
+  var v=view(data,now,stale),card=document.getElementById('card');
+  var st=document.getElementById('state'),lb=document.getElementById('label'),ct=document.getElementById('count'),sb=document.getElementById('sub');
+  if(v.kind==='down'){
+    card.className='card down';st.textContent='DOWN';
+    lb.textContent=(v.confirmed?'Confirmed down by signalling. ':'Barriers likely down. ')+'Expected to lift in';
+    ct.textContent='~'+fmt(v.secs);sb.textContent='Around '+hhmm(v.at)+(v.conditional?' (depends on a train that may not run)':'');
+  }else if(v.kind==='up'){
+    card.className='card up';st.textContent='UP';
+    if(v.secs!==null){lb.textContent=(v.marginal?'Open, but a closure may be starting. ':'Crossing open. ')+'Expected to go down in';ct.textContent='~'+fmt(v.secs);sb.textContent='Around '+hhmm(v.at);}
+    else{lb.textContent='Crossing open. No closure forecast for the next';ct.textContent=(v.horizon||30)+' min';sb.textContent='';}
+  }else{
+    card.className='card unk';st.textContent='?';
+    lb.textContent=data?'No current forecast. Treat the crossing as closed.':'Loading…';ct.textContent='--:--';sb.textContent='';
+  }
+  var nx=document.getElementById('next');nx.textContent='';
+  if(v.list&&v.list.length){v.list.slice(0,5).forEach(function(s){
+    var k=s.state==='closed'?'k-closed':(s.marginal?'k-may':'k-open'),name=s.state==='closed'?'Closed':(s.marginal?'May open':'Open');
+    nx.appendChild(row(name,'~'+hhmm(s.sIso)+' to ~'+hhmm(s.eIso),k));});}
+  else nx.appendChild(row(v.kind==='unk'?'No data':'No more changes forecast','',null));
+  var tr=document.getElementById('trains');tr.textContent='';
+  var trains=(data&&!stale&&data.trains||[]).filter(function(t){return new Date(t.at)>=new Date(now.getTime()-60000);}).slice(0,4);
+  var dl=(data&&data.direction_labels)||{};
+  if(trains.length)trains.forEach(function(t){
+    var info=t.cancelled?'cancelled':(t.delay_sec>=60?'+'+Math.round(t.delay_sec/60)+' min':(t.live?'on time':'timetable'));
+    tr.appendChild(row('~'+hhmm(t.at)+'  '+(t.headcode||'')+'  '+(dl[t.direction]||t.direction||''),info,null));});
+  else tr.appendChild(row('None listed','',null));
+  var el=document.getElementById('src');el.textContent='';var b=document.createElement('b');
+  if(data&&!stale&&!err){el.className='ok';b.textContent=MOCK?'Mock data. ':'Live. ';el.appendChild(b);el.appendChild(document.createTextNode('Updated '+pad(fetchedAt.getHours())+':'+pad(fetchedAt.getMinutes())+':'+pad(fetchedAt.getSeconds())+'.'));}
+  else{el.className='bad';b.textContent=data&&!stale?'Update failed. ':'Not live. ';el.appendChild(b);el.appendChild(document.createTextNode((err||'Waiting for data')+(data&&!stale?' Showing the last forecast.':'.')));}
+}
+tick();setInterval(tick,1000);
+refresh();setInterval(refresh,REFRESH_SEC*1000);
+</script>
+</body>
+</html>
