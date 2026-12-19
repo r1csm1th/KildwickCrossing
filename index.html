@@ -14,8 +14,6 @@ main{width:100%;max-width:440px;padding:20px 16px 32px}
 h1{font-size:15px;font-weight:600;color:var(--muted);margin:0 0 14px;letter-spacing:.04em;text-transform:uppercase}
 .card{background:var(--card);border-radius:22px;padding:28px 20px;text-align:center;border:3px solid var(--c,var(--muted))}
 .card.up{--c:var(--up)}.card.down{--c:var(--down)}.card.unk{--c:var(--warn)}
-.card.flash{animation:flash .5s ease-in-out 6}
-@keyframes flash{50%{background:var(--warn);}}
 .state{font-size:64px;font-weight:800;line-height:1;color:var(--c,var(--muted));margin:4px 0 6px}
 .label{color:var(--muted);font-size:16px;margin:0 0 18px}
 .count{font-size:48px;font-weight:700;font-variant-numeric:tabular-nums;margin:0}
@@ -28,10 +26,6 @@ h1{font-size:15px;font-weight:600;color:var(--muted);margin:0 0 14px;letter-spac
 .row>span:last-child{color:var(--muted);text-align:right;white-space:nowrap}
 .small{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:2px}
 .k-closed{color:var(--down);font-weight:600}.k-open{color:var(--up);font-weight:600}.k-may{color:var(--warn);font-weight:600}
-.ctl{display:flex;align-items:center;gap:8px;padding:6px 0}
-.ctl input[type=checkbox]{width:20px;height:20px}
-select{font-size:15px;padding:4px 6px;border-radius:8px;border:1px solid rgba(128,128,128,.4);background:var(--bg);color:var(--text)}
-button{margin-top:8px;padding:10px 14px;border:0;border-radius:12px;font-size:15px;font-weight:600;background:var(--text);color:var(--bg)}
 #src{font-size:13px;margin:12px 2px 0;line-height:1.4;color:var(--muted)}
 #src.ok b{color:var(--up)}#src.bad b{color:var(--down)}
 .note{color:var(--muted);font-size:12px;line-height:1.5;margin-top:16px}
@@ -49,19 +43,6 @@ a{color:inherit}
 </div>
 <div class="list"><h2>Next 30 minutes</h2><div id="next"></div></div>
 <div class="list"><h2>Trains</h2><div id="trains"></div></div>
-<div class="list">
-  <h2>Alert</h2>
-  <label class="ctl"><input type="checkbox" id="aOn"> Alert me before the barriers drop</label>
-  <div class="ctl">
-    <span>Warn me</span>
-    <select id="aLead"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="5">5</option></select>
-    <span>min before, using</span>
-    <select id="aMode"><option value="sound">sound</option><option value="vibrate" id="oVib">vibration</option><option value="both" id="oBoth">both</option></select>
-  </div>
-  <label class="ctl"><input type="checkbox" id="aWake"> Keep the screen on</label>
-  <button id="aTest" type="button">Test alert</button>
-  <p class="small" id="aNote"></p>
-</div>
 <p id="src"></p>
 <p class="note">Times marked ~ are estimates and can be early or late. This is a forecast, not a barrier sensor: always follow the lights, barriers and signals at the crossing, and never use this page to decide whether it is safe to cross.<br>Data: <a href="https://mindthegates.uk/crossing/kildwick" target="_blank" rel="noopener">Mind the Gates</a>, built from Network Rail open data.</p>
 </main>
@@ -77,7 +58,6 @@ var MOCK = /[?&]mock=1/.test(location.search);
 // ================= END SETTINGS =============
 
 var data=null, fetchedAt=null, err='', backoffUntil=0;
-var prefs={on:false,lead:2,mode:'sound',wake:false}, armed=true;
 function pad(n){return n<10?'0'+n:''+n;}
 function hhmm(iso){return String(iso).slice(11,16);}   // times are already in the crossing's local (UK) time
 function fmt(sec){sec=Math.max(0,Math.round(sec));var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return h>0?h+':'+pad(m)+':'+pad(s):pad(m)+':'+pad(s);}
@@ -133,56 +113,6 @@ function trainsFor(d,seg){
   var a=seg.start.getTime()-60000,b=seg.end.getTime()+60000;
   return (d.trains||[]).filter(function(t){var x=new Date(t.at).getTime();return x>=a&&x<=b&&!t.cancelled;});
 }
-// Fire once per closure: re-arm when the crossing is down, or when the next closure is well beyond the warning.
-function alertStep(v,armedNow,leadSec){
-  if(v.kind==='down')return {fire:false,armed:true};
-  if(v.kind!=='up'||v.secs===null)return {fire:false,armed:armedNow};
-  if(v.secs>leadSec+60)return {fire:false,armed:true};
-  if(armedNow&&v.secs>0&&v.secs<=leadSec)return {fire:true,armed:false};
-  return {fire:false,armed:armedNow};
-}
-
-// ---- alerts ----
-var beep=null;
-function makeBeepUrl(){
-  var sr=22050,seq=[[880,.18],[0,.12],[880,.18],[0,.12],[880,.18]],samples=[];
-  seq.forEach(function(p){var n=Math.round(sr*p[1]);for(var i=0;i<n;i++){var env=Math.min(1,i/200,(n-i)/200);samples.push(p[0]?Math.round(Math.sin(2*Math.PI*p[0]*i/sr)*0.7*32767*env):0);}});
-  var buf=new ArrayBuffer(44+samples.length*2),v=new DataView(buf);
-  function str(o,s){for(var i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));}
-  str(0,'RIFF');v.setUint32(4,36+samples.length*2,true);str(8,'WAVE');str(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,samples.length*2,true);
-  samples.forEach(function(s,i){v.setInt16(44+i*2,s,true);});
-  return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
-}
-function playBeep(){
-  try{if(!beep){beep=new Audio(makeBeepUrl());beep.volume=1;}beep.currentTime=0;var p=beep.play();if(p&&p.catch)p.catch(function(){note('Sound was blocked. Tap "Test alert" once to allow it.');});}catch(e){note('Sound is not available here.');}
-}
-function note(t){document.getElementById('aNote').textContent=t;}
-function fireAlert(){
-  var m=prefs.mode,card=document.getElementById('card');
-  if(m==='sound'||m==='both')playBeep();
-  if((m==='vibrate'||m==='both')&&navigator.vibrate)navigator.vibrate([300,150,300,150,300]);
-  card.classList.remove('flash');void card.offsetWidth;card.classList.add('flash');
-}
-var wl=null;
-async function setWake(on){try{if(on&&'wakeLock' in navigator){wl=await navigator.wakeLock.request('screen');}else if(wl){await wl.release();wl=null;}}catch(e){}}
-function savePrefs(){try{localStorage.setItem('kildwickPrefs',JSON.stringify(prefs));}catch(e){}}
-function loadPrefs(){try{var p=JSON.parse(localStorage.getItem('kildwickPrefs')||'null');if(p)for(var k in prefs)if(k in p)prefs[k]=p[k];}catch(e){}}
-function initControls(){
-  loadPrefs();
-  var canVib=!!navigator.vibrate,canWake='wakeLock' in navigator;
-  if(!canVib){document.getElementById('oVib').disabled=true;document.getElementById('oBoth').disabled=true;if(prefs.mode!=='sound')prefs.mode='sound';}
-  if(!canWake)document.getElementById('aWake').disabled=true;
-  var on=document.getElementById('aOn'),lead=document.getElementById('aLead'),mode=document.getElementById('aMode'),wake=document.getElementById('aWake');
-  on.checked=prefs.on;lead.value=String(prefs.lead);mode.value=prefs.mode;wake.checked=prefs.wake&&canWake;
-  on.addEventListener('change',function(){prefs.on=on.checked;armed=true;if(prefs.on&&prefs.mode!=='vibrate')playBeep();savePrefs();});
-  lead.addEventListener('change',function(){prefs.lead=+lead.value;armed=true;savePrefs();});
-  mode.addEventListener('change',function(){prefs.mode=mode.value;savePrefs();});
-  wake.addEventListener('change',function(){prefs.wake=wake.checked;setWake(prefs.wake);savePrefs();});
-  document.getElementById('aTest').addEventListener('click',fireAlert);
-  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&prefs.wake)setWake(true);});
-  if(prefs.wake&&canWake)setWake(true);
-  note('Alerts only work while this page is open with the screen on. A web page cannot alert you in the background or when the phone is locked.'+(canVib?'':' This device does not support vibration in web pages (iPhones do not).'));
-}
 
 // ---- display ----
 function row(a,b,cls,detail){
@@ -196,21 +126,19 @@ function tick(){
   var now=new Date(),stale=!fetchedAt||(now-fetchedAt>STALE_SEC*1000);
   var v=view(data,now,stale),card=document.getElementById('card');
   var st=document.getElementById('state'),lb=document.getElementById('label'),ct=document.getElementById('count'),sb=document.getElementById('sub');
-  var keep=card.classList.contains('flash')?' flash':'';
   var who=v.seg?trainsFor(data,v.seg).slice(0,2).map(function(t){return (t.headcode?t.headcode+' ':'')+trainLabel(t);}).join(' and '):'';
   if(v.kind==='down'){
-    card.className='card down'+keep;st.textContent='DOWN';
+    card.className='card down';st.textContent='DOWN';
     lb.textContent=(v.confirmed?'Confirmed down by signalling. ':'Barriers likely down. ')+'Expected to lift in';
     ct.textContent='~'+fmt(v.secs);sb.textContent='Around '+hhmm(v.at)+(v.conditional?' (depends on a train that may not run)':'')+(who?'. For '+who:'');
   }else if(v.kind==='up'){
-    card.className='card up'+keep;st.textContent='UP';
+    card.className='card up';st.textContent='UP';
     if(v.secs!==null){lb.textContent=(v.marginal?'Open, but a closure may be starting. ':'Crossing open. ')+'Expected to go down in';ct.textContent='~'+fmt(v.secs);sb.textContent='Around '+hhmm(v.at)+(who?'. For '+who:'');}
     else{lb.textContent='Crossing open. No closure forecast for the next';ct.textContent=(v.horizon||30)+' min';sb.textContent='';}
   }else{
-    card.className='card unk'+keep;st.textContent='?';
+    card.className='card unk';st.textContent='?';
     lb.textContent=data?'No current forecast. Treat the crossing as closed.':'Loading…';ct.textContent='--:--';sb.textContent='';
   }
-  if(prefs.on){var a=alertStep(v,armed,prefs.lead*60);armed=a.armed;if(a.fire)fireAlert();}
   var nx=document.getElementById('next');nx.textContent='';
   if(v.list&&v.list.length){v.list.slice(0,5).forEach(function(s){
     var k=s.state==='closed'?'k-closed':(s.marginal?'k-may':'k-open'),name=s.state==='closed'?'Closed':(s.marginal?'May open':'Open');
@@ -230,7 +158,6 @@ function tick(){
   if(data&&!stale&&!err){el.className='ok';b.textContent=MOCK?'Mock data. ':'Live. ';el.appendChild(b);el.appendChild(document.createTextNode('Updated '+pad(fetchedAt.getHours())+':'+pad(fetchedAt.getMinutes())+':'+pad(fetchedAt.getSeconds())+'.'));}
   else{el.className='bad';b.textContent=data&&!stale?'Update failed. ':'Not live. ';el.appendChild(b);el.appendChild(document.createTextNode((err||'Waiting for data')+(data&&!stale?' Showing the last forecast.':'.')));}
 }
-initControls();
 tick();setInterval(tick,1000);
 refresh();setInterval(refresh,REFRESH_SEC*1000);
 </script>
