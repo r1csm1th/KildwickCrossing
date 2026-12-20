@@ -15,7 +15,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,s
 main{width:100%;max-width:440px;padding:20px 16px 32px}
 h1{font-size:15px;font-weight:600;color:var(--muted);margin:0 0 14px;letter-spacing:.04em;text-transform:uppercase}
 .card{background:var(--card);border-radius:22px;padding:28px 20px;text-align:center;border:3px solid var(--c,var(--muted))}
-.card.up{--c:var(--up)}.card.down{--c:var(--down)}.card.unk{--c:var(--warn)}
+.card.up{--c:var(--up)}.card.down{--c:var(--down)}.card.unk,.card.soon{--c:var(--warn)}
 .state{font-size:64px;font-weight:800;line-height:1;color:var(--c,var(--muted));margin:4px 0 6px}
 .label{color:var(--muted);font-size:16px;margin:0 0 18px}
 .count{font-size:48px;font-weight:700;font-variant-numeric:tabular-nums;margin:0}
@@ -33,6 +33,7 @@ h1{font-size:15px;font-weight:600;color:var(--muted);margin:0 0 14px;letter-spac
 #src.ok b{color:var(--up)}#src.bad b{color:var(--down)}
 .note{color:var(--muted);font-size:12px;line-height:1.5;margin-top:16px}
 a{color:inherit}
+.warnline{color:var(--muted);font-size:13px;text-align:center;margin:10px 0 0}
 .credit{color:var(--muted);font-size:11px;opacity:.7;margin:10px 0 0}
 .credit a{text-decoration:none}
 </style>
@@ -46,6 +47,7 @@ a{color:inherit}
   <p class="count" id="count">--:--</p>
   <p class="sub" id="sub"></p>
 </div>
+<p class="warnline">Forecast only. Always obey the lights and barriers.</p>
 <div class="list"><h2>Coming up</h2><div id="next"></div></div>
 <div class="list"><h2>Trains</h2><div id="trains"></div></div>
 <p id="src"></p>
@@ -59,6 +61,7 @@ var API  = 'https://mindthegates.uk/api/v1/crossing/' + SLUG + '?horizon=60';
 var REFRESH_SEC = 30;       // API caches for 20 s; do not poll faster
 var STALE_SEC = 120;        // after this long without fresh data, show UNKNOWN
 var FETCH_TIMEOUT_MS = 10000;
+var SOON_SEC = 180;         // within this long of a closure, show amber "Closing soon" instead of a green UP
 // The API's own direction labels name the line's start (e.g. "from Leeds Balm Rd Loco"), which is confusing, so use plain wording.
 var DIR_TEXT = {down:'towards Skipton', up:'towards Leeds / Bradford'};
 // Add ?mock=1 to the address to test the display without the API.
@@ -68,6 +71,7 @@ var MOCK = /[?&]mock=1/.test(location.search);
 var data=null, fetchedAt=null, err='', backoffUntil=0;
 function pad(n){return n<10?'0'+n:''+n;}
 function hhmm(iso){return String(iso).slice(11,16);}   // times are already in the crossing's local (UK) time
+function fmtLong(sec){sec=Math.max(0,Math.round(sec));var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;if(h>0)return h+' h '+pad(m)+' min';if(m>0)return m+' min '+pad(s)+' s';return s+' s';}
 function fmt(sec){sec=Math.max(0,Math.round(sec));var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return h>0?h+':'+pad(m)+':'+pad(s):pad(m)+':'+pad(s);}
 
 function mockData(){
@@ -140,10 +144,11 @@ function tick(){
   if(v.kind==='down'){
     card.className='card down';st.textContent='DOWN';
     lb.textContent=(v.confirmed?'Confirmed down by signalling. ':'Barriers likely down. ')+'Expected to lift in';
-    ct.textContent='~'+fmt(v.secs);sb.textContent='Around '+hhmm(v.at)+(v.conditional?' (depends on a train that may not run)':'')+(who?'. For '+who:'');
+    ct.textContent='~'+fmtLong(v.secs);sb.textContent='Around '+hhmm(v.at)+(v.conditional?' (depends on a train that may not run)':'')+(who?'. For '+who:'');
   }else if(v.kind==='up'){
-    card.className='card up';st.textContent='UP';
-    if(v.secs!==null){lb.textContent=(v.marginal?'Open, but a closure may be starting. ':'Crossing open. ')+'Expected to go down in';ct.textContent='~'+fmt(v.secs);sb.textContent='Around '+hhmm(v.at)+(who?'. For '+who:'');}
+    var soon=v.secs!==null&&(v.marginal||v.secs<=SOON_SEC);
+    card.className='card '+(soon?'soon':'up');st.textContent=soon?'CLOSING':'UP';
+    if(v.secs!==null){lb.textContent=soon?(v.marginal?'A closure may already be starting. Expected to go down in':'Closing soon. Expected to go down in'):'Crossing open. Expected to go down in';ct.textContent='~'+fmtLong(v.secs);sb.textContent='Around '+hhmm(v.at)+(who?'. For '+who:'');}
     else{lb.textContent='Crossing open. No closure forecast for the next';ct.textContent=(v.horizon||30)+' min';sb.textContent='';}
   }else{
     card.className='card unk';st.textContent='?';
@@ -166,7 +171,7 @@ function tick(){
     tr.appendChild(row('~'+hhmm(t.at)+'  '+lab,info,t.cancelled?'k-dim':null,det));});
   else tr.appendChild(row('None listed','',null));
   var el=document.getElementById('src');el.textContent='';var b=document.createElement('b');
-  if(data&&!stale&&!err){el.className='ok';b.textContent=MOCK?'Mock data. ':'Live. ';el.appendChild(b);el.appendChild(document.createTextNode('Updated '+pad(fetchedAt.getHours())+':'+pad(fetchedAt.getMinutes())+':'+pad(fetchedAt.getSeconds())+'.'));}
+  if(data&&!stale&&!err){el.className='ok';var ft=pad(fetchedAt.getHours())+':'+pad(fetchedAt.getMinutes())+':'+pad(fetchedAt.getSeconds())+'.';b.textContent=MOCK?'Mock data. ':'Forecast updated ';el.appendChild(b);el.appendChild(document.createTextNode(MOCK?'Updated '+ft:ft));}
   else{el.className='bad';b.textContent=data&&!stale?'Update failed. ':'Not live. ';el.appendChild(b);el.appendChild(document.createTextNode((err||'Waiting for data')+(data&&!stale?' Showing the last forecast.':'.')));}
 }
 tick();setInterval(tick,1000);

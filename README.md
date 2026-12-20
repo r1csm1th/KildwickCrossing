@@ -8,7 +8,8 @@ It is a single static file with no build step, designed to be saved to an iPhone
 
 ## What it shows
 
-- **UP or DOWN**, with a `~` countdown to the expected change.
+- **UP, CLOSING or DOWN**, with a `~` countdown (in seconds or minutes) to the expected change. Within 3 minutes of a forecast closure, or when a closure may already be starting, the card turns amber and says CLOSING instead of showing a green UP.
+- A short "Forecast only. Always obey the lights and barriers." line directly under the status card.
 - **Coming up:** forecast open and closed periods, including "May open" gaps between closures, with the train behind each closure.
 - **Trains:** the next few trains as origin → destination, with headcode, direction and delay.
 - Cancelled trains are dimmed and struck through, and the page refreshes straight away when you reopen it.
