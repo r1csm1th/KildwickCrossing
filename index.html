@@ -121,6 +121,12 @@ function view(d,now,stale){
   }
   return {kind:'unk'};
 }
+// First digit of a headcode = type of train (a general guide).
+function trainKind(hc){
+  var c=String(hc||'').charAt(0);
+  var m={'0':'Light engine (no carriages or wagons)','1':'Fast passenger train','2':'Stopping passenger train','3':'Parcels or mail train','4':'Freight train','5':'Empty carriages (no passengers)','6':'Freight train','7':'Freight train','8':'Freight train','9':'Special or engineering train'};
+  return m[c]||'';
+}
 function trainLabel(t){var o=t.origin,d=t.destination;return (o&&d)?o+' \u2192 '+d:(d?'to '+d:(o?'from '+o:''));}
 function trainsFor(d,seg){
   if(!d||!seg)return [];
@@ -133,7 +139,7 @@ function row(a,b,cls,detail){
   var r=document.createElement('div');r.className='row';
   var x=document.createElement('span'),y=document.createElement('span');
   if(cls)x.className=cls;x.textContent=a;
-  if(detail){var sm=document.createElement('span');sm.className='small';sm.textContent=detail;x.appendChild(sm);}
+  if(detail){(Array.isArray(detail)?detail:[detail]).forEach(function(line){if(!line)return;var sm=document.createElement('span');sm.className='small';sm.textContent=line;x.appendChild(sm);});}
   y.textContent=b;r.appendChild(x);r.appendChild(y);return r;
 }
 function tick(){
@@ -167,7 +173,7 @@ function tick(){
     var info=t.cancelled?'cancelled':(t.delay_sec>=60?'+'+Math.round(t.delay_sec/60)+' min':(t.live?'on time':'timetable'));
     var dirText=DIR_TEXT[t.direction]||t.direction||'';
     var lab=trainLabel(t)||dirText;
-    var det=[t.headcode,dirText].filter(Boolean).join(' \u00b7 ');
+    var det=[[t.headcode,dirText].filter(Boolean).join(' \u00b7 '),trainKind(t.headcode)];
     tr.appendChild(row('~'+hhmm(t.at)+'  '+lab,info,t.cancelled?'k-dim':null,det));});
   else tr.appendChild(row('None listed','',null));
   var el=document.getElementById('src');el.textContent='';var b=document.createElement('b');

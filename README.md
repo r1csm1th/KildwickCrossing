@@ -11,7 +11,7 @@ It is a single static file with no build step, designed to be saved to an iPhone
 - **UP, CLOSING or DOWN**, with a `~` countdown (in seconds or minutes) to the expected change. Within 3 minutes of a forecast closure, or when a closure may already be starting, the card turns amber and says CLOSING instead of showing a green UP.
 - A short "Forecast only. Always obey the lights and barriers." line directly under the status card.
 - **Coming up:** forecast open and closed periods, including "May open" gaps between closures, with the train behind each closure.
-- **Trains:** the next few trains as origin → destination, with headcode, direction and delay.
+- **Trains:** the next few trains as origin → destination, with headcode, direction, delay, and a plain-English description of the type of train (for example "Stopping passenger train" or "Freight train"), taken from the headcode's first digit.
 - Cancelled trains are dimmed and struck through, and the page refreshes straight away when you reopen it.
 - A **Live / Not live** line. If the data is more than 2 minutes old, or the forecast does not cover the current time, the page shows **?** and says to treat the crossing as closed. It never shows UP on stale data.
 
